@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Panel - Everyday Essentials BD</title>
+  <style>
+    * { box-sizing: border-box; font-family: Arial, sans-serif; }
+    body { margin: 0; background: #f3f8f4; color: #1f3328; padding: 16px; }
+    header {
+      background: #176044; color: #fff; padding: 18px; border-radius: 10px;
+      text-align: center; margin-bottom: 18px;
+    }
+    header h2 { margin: 0 0 6px; }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .refresh-btn {
+      background: #176044; color: #fff; border: none; padding: 10px 16px;
+      border-radius: 6px; cursor: pointer; font-weight: bold;
+    }
+    .order-card {
+      background: #fff; border-radius: 10px; padding: 16px; margin-bottom: 16px;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.08); border-left: 5px solid #176044;
+    }
+    .order-header {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 8px; border-bottom: 1px solid #e6eee9; padding-bottom: 10px;
+    }
+    .badge {
+      padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: bold;
+    }
+    .Pending { background: #fff3cd; color: #856404; }
+    .Confirmed { background: #d1e7dd; color: #0f5132; }
+    .Shipped { background: #cff4fc; color: #055160; }
+    .Delivered { background: #176044; color: #fff; }
+    .Cancelled { background: #f8d7da; color: #842029; }
+    .items-box {
+      background: #f8fbf9; padding: 10px 12px; border-radius: 8px; margin: 10px 0;
+    }
+    .items-box ul { margin: 6px 0 0; padding-left: 18px; }
+    .actions, .notify-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .actions button, .notify-actions a {
+      border: none; padding: 8px 12px; border-radius: 6px; color: #fff;
+      cursor: pointer; font-size: 13px; font-weight: bold; text-decoration: none;
+      display: inline-block;
+    }
+    .btn-confirm { background: #198754; }
+    .btn-ship { background: #0dcaf0; color: #000 !important; }
+    .btn-deliver { background: #176044; }
+    .btn-cancel { background: #dc3545; }
+    .btn-wa { background: #25D366; }
+    .btn-sms { background: #0d6efd; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h2>Everyday Essentials BD — Admin Orders</h2>
+    <p style="margin:0; font-size:13px;">Manage customer orders & update status</p>
+  </header>
+
+  <div class="top-bar">
+    <strong id="order-summary">Loading orders...</strong>
+    <button class="refresh-btn" onclick="loadOrders()">Refresh</button>
+  </div>
+
+  <div id="orders-container"></div>
+
+  <script type="module">
+    import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+    const SUPABASE_URL = 'https://wbsoahhwueoidegkpzqq.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_U_AkdTZM6V4P7IV-qh4Ybg__-nbOln3';
+    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const ADMIN_PASS = 'admin123';
+    if (sessionStorage.getItem('ee_admin_auth') !== 'true') {
+      const entered = prompt('Enter Admin Password:');
+      if (entered !== ADMIN_PASS) {
+        document.body.innerHTML = '<h2 style="text-align:center;margin-top:50px;">Access Denied</h2>';
+        throw new Error('Unauthorized');
+      }
+      sessionStorage.setItem('ee_admin_auth', 'true');
+    }
+
+    function formatBDPhone(rawPhone) {
+      let digits = String(rawPhone || '').replace(/\D/g, '');
+      if (digits.startsWith('01')) {
+        digits = '88' + digits;
+      }
+      return digits;
+    }
+
+    function buildConfirmMessage(order) {
+      const name = order["Customer name"] || 'Customer';
+      const total = order["Total_amount"] || 0;
+      return `Dear ${name}, your order #${order.id} at Everyday Essentials BD has been CONFIRMED! Total: ৳${total}. Thank you!`;
+    }
+
+    async function loadOrders() {
+      const container = document.getElementById('orders-container');
+      const summary = document.getElementById('order-summary');
+      container.innerHTML = 'Loading...';
+
+      const { data: orders, error: orderErr } = await supabase
+        .from('Order')
+        .select('*')
+        .order('id', { ascending: false });
+
+      if (orderErr) {
+        container.innerHTML = '<p style="color:red;">Error loading orders: ' + orderErr.message + '</p>';
+        return;
+      }
+
+      const { data: allItems, error: itemErr } = await supabase
+        .from('Order-items')
+        .select('*');
+
+      if (itemErr) {
+        console.error('Items load error:', itemErr);
+      }
+
+      summary.textContent = `Total Orders: ${orders.length}`;
+      container.innerHTML = '';
+
+      if (!orders.length) {
+        container.innerHTML = '<p>No orders found yet.</p>';
+        return;
+      }
+
+      orders.forEach(order => {
+        const status = order["Status"] || 'Pending';
+        const items = (allItems || []).filter(i => Number(i["Order_id"]) === Number(order.id));
+        const rawPhone = order["Phone"] || '';
+        const waPhone = formatBDPhone(rawPhone);
+        const msgText = encodeURIComponent(buildConfirmMessage(order));
+
+        const itemsHtml = items.length
+          ? `<ul>${items.map(i => `<li><strong>${i["Product Name"]}</strong> × ${i["Quantity"]} — ৳${i["Subtotal"]}</li>`).join('')}</ul>`
+          : '<p style="margin:4px 0; color:#777; font-size:13px;">No items recorded for this order.</p>';
+
+        const card = document.createElement('div');
+        card.className = 'order-card';
+        card.innerHTML = `
+          <div class="order-header">
+            <strong>Order #${order.id} — ${order["Customer name"] || 'Unknown'}</strong>
+            <span class="badge ${status}">${status}</span>
+          </div>
+          <p style="margin:8px 0 4px;"><strong>Phone:</strong> <a href="tel:${rawPhone}">${rawPhone}</a></p>
+          <p style="margin:4px 0;"><strong>Address:</strong> ${order["Address"] || ''}</p>
+          <p style="margin:4px 0;"><strong>Total:</strong> ৳${order["Total_amount"] || 0}</p>
+
+          <div class="items-box">
+            <strong>Ordered Items:</strong>
+            ${itemsHtml}
+          </div>
+
+          <div class="actions">
+            <button class="btn-confirm" onclick="updateStatus(${order.id}, 'Confirmed')">Confirm</button>
+            <button class="btn-ship" onclick="updateStatus(${order.id}, 'Shipped')">Shipped</button>
+            <button class="btn-deliver" onclick="updateStatus(${order.id}, 'Delivered')">Delivered</button>
+            <button class="btn-cancel" onclick="updateStatus(${order.id}, 'Cancelled')">Cancel</button>
+          </div>
+
+          <div class="notify-actions">
+            <a class="btn-sms" href="sms:${rawPhone}?body=${msgText}">Send SMS</a>
+            <a class="btn-wa" href="https://wa.me/${waPhone}?text=${msgText}" target="_blank">Send WhatsApp</a>
+          </div>
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    async function updateStatus(orderId, newStatus) {
+      const { data, error } = await supabase
+        .from('Order')
+        .update({ "Status": newStatus })
+        .eq('id', orderId)
+        .select();
+
+      if (error) {
+        alert('Update failed: ' + error.message);
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        alert('Update blocked (0 rows updated). Check Order table RLS UPDATE policy.');
+        return;
+      }
+
+      await loadOrders();
+
+      if (newStatus === 'Confirmed' && data[0]) {
+        const order = data[0];
+        const rawPhone = order["Phone"] || '';
+        const msgText = encodeURIComponent(buildConfirmMessage(order));
+        window.location.href = `sms:${rawPhone}?body=${msgText}`;
+      }
+    }
+
+    window.loadOrders = loadOrders;
+    window.updateStatus = updateStatus;
+    loadOrders();
+  </script>
+</body>
+</html>
